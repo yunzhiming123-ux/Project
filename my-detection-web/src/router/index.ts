@@ -12,12 +12,12 @@ const routes: Array<RouteRecordRaw> = [
         component: () => import('@/components/Detection.vue'),
         meta: { title: '视频分析中心' }
       },
-      // {
-      //   path: 'history', // 对应路径为 /history
-      //   name: 'History',
-      //   component: () => import('@/components/History.vue'),
-      //   meta: { title: '历史统计' }
-      // },
+      {
+        path: 'history', // 对应路径为 /history
+        name: 'History',
+        component: () => import('@/components/History.vue'),
+        meta: { title: '历史统计' }
+      },
       // {
       //   path: "settings", // 对应路径为 /settings
       //   name: "Settings",

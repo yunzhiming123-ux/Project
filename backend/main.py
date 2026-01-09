@@ -104,6 +104,42 @@ async def delete_video(fileName: str):
     if j_path.exists(): j_path.unlink()
     return {"status": "deleted"}
 
+@app.get("/api/video/history")
+async def get_history():
+    history_list = []
+    # 遍历 results 目录下所有的 .json 分析结果
+    for json_file in RESULT_DIR.glob("*.json"):
+        try:
+            with open(json_file, "r") as f:
+                data = json.load(f)
+                
+                # 计算一些基础统计量
+                file_name = json_file.stem # 原始文件名
+                total_frames = len(data.get("frames", []))
+                fps = data.get("fps", 1)
+                duration = round(total_frames / fps, 2) if fps > 0 else 0
+                
+                # 统计检测到的目标总数和类别
+                all_objects = [box["class"] for frame in data.get("frames", []) for box in frame]
+                object_counts = {}
+                for obj in all_objects:
+                    object_counts[obj] = object_counts.get(obj, 0) + 1
+
+                history_list.append({
+                    "fileName": file_name,
+                    "videoUrl": data.get("videoUrl"),
+                    "duration": f"{duration}s",
+                    "totalObjects": len(all_objects),
+                    "analysisDate": os.path.getmtime(json_file), # 使用文件修改时间作为分析时间
+                    "topCategories": sorted(object_counts.items(), key=lambda x: x[1], reverse=True)[:3]
+                })
+        except Exception as e:
+            print(f"解析 {json_file} 出错: {e}")
+            
+    # 按时间倒序排列
+    history_list.sort(key=lambda x: x["analysisDate"], reverse=True)
+    return history_list
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=9090)

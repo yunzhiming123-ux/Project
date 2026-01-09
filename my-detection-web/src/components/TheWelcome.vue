@@ -29,7 +29,7 @@
 
         <el-menu-item index="/settings">
           <el-icon><Tools /></el-icon>
-          <template #title>模型参数设置</template>
+          <template #title>系统设置</template>
         </el-menu-item>
 
       </el-menu>
@@ -38,7 +38,13 @@
     <el-container class="main-container" :style="{ marginLeft: isCollapsed ? '64px' : '220px' }">
       <el-header class="layout-header">
         <div class="header-left">
-          <el-switch v-model="isDark" inline-prompt active-text="暗" inactive-text="明" @change="toggleDark" />
+          <el-switch 
+            v-model="isDark" 
+            inline-prompt 
+            active-text="暗" 
+            inactive-text="明" 
+            @change="toggleDark" 
+          />
         </div>
 
         <div class="header-right">
@@ -73,15 +79,18 @@ import {
   Expand, Fold, VideoCamera, Files, Tools, Sunny, Moon 
 } from '@element-plus/icons-vue';
 
-const route = useRoute();
-const isCollapsed = ref(false);
-const isDark = ref(false);
 
-// 切换暗黑模式 (需要安装 @vueuse/core 或手动切换 class)
-const toggleDark = () => {
-  const html = document.documentElement;
-  isDark.value ? html.classList.add('dark') : html.classList.remove('dark');
-};
+import { useDark, useToggle } from '@vueuse/core';
+
+// 1. 这一行代码会自动管理本地存储和 HTML 的 class
+const isDark = useDark(); 
+
+// 2. 这一行代码提供一个切换开关的函数
+const toggleDark = useToggle(isDark);
+
+const isCollapsed = ref(false);
+
+const route = useRoute();
 
 const handleLogout = () => {
   console.log('Logout logic here');
