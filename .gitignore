@@ -1,0 +1,23 @@
+# --- 后端相关 ---
+__pycache__/
+*.pyc
+venv/
+.venv/
+yolov_env/
+# 忽略上传的视频原片和分析出来的 JSON 缓存（文件通常很大）
+backend/uploads/*
+backend/results/*
+# 如果你不希望别人直接拿走你的权重文件，也可以忽略（可选）
+# backend/models/*.pt
+
+# --- 前端相关 ---
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# --- 系统与编辑器 ---
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
