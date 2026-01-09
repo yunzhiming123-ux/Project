@@ -2,7 +2,9 @@ import os
 import cv2
 import json
 import shutil
-from fastapi import FastAPI, UploadFile, File
+import time
+import numpy as np
+from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from ultralytics import YOLO
@@ -10,7 +12,6 @@ from pathlib import Path
 
 app = FastAPI()
 
-# 允许跨域
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -21,125 +22,159 @@ app.add_middleware(
 # 路径配置
 BASE_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = BASE_DIR / "uploads"
-RESULT_DIR = BASE_DIR / "results" # 仅存放 JSON 缓存
+RESULT_DIR = BASE_DIR / "results"
 UPLOAD_DIR.mkdir(exist_ok=True)
 RESULT_DIR.mkdir(exist_ok=True)
 
-# 加载权重
+# 加载模型
 model = YOLO(BASE_DIR / "models" / "best.pt")
 
-# 【关键点】挂载 uploads 目录，前端才能通过 http://.../uploads/xxx.mp4 看到视频
 app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 
-@app.get("/api/video/list")
-async def get_list():
-    # 过滤隐藏文件，只返回视频
-    files = [f for f in os.listdir(UPLOAD_DIR) if f.lower().endswith(('.mp4', '.avi', '.mov'))]
-    return files
-
-@app.post("/api/video/upload")
-async def upload_video(file: UploadFile = File(...)):
-    file_path = UPLOAD_DIR / file.filename
-    # 保存上传的文件
-    with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-    # 上传成功后立即触发分析
-    return await process_video(file.filename)
-
-@app.post("/api/video/process")
-async def process_video(fileName: str):
-    json_path = RESULT_DIR / f"{fileName}.json"
-    
-    # 1. 检查缓存
-    if json_path.exists():
-        with open(json_path, "r") as f:
-            return json.load(f)
-
-    # 2. 如果没缓存，开始分析 uploads 里的原片
-    video_path = str(UPLOAD_DIR / fileName)
+# --- 辅助工具：双路推理逻辑 ---
+def run_dual_inference(video_path):
     cap = cv2.VideoCapture(video_path)
-    if not cap.isOpened():
-        return {"error": "无法读取视频文件"}
-        
+    if not cap.isOpened(): return None, None, 0, 0, 0
+    
     fps = cap.get(cv2.CAP_PROP_FPS)
-    frames_results = []
+    base_frames, dyn_frames = [], []
+    last_frame_gray = None
+    last_boxes = []
+    frame_count = 0
+    
+    # --- 分别计时 ---
+    t_baseline_start = time.time()
+    
+    # 为了公平对比，我们需要先跑一次完整的标准推理计时
+    # 或者在循环里累计时间
+    total_baseline_time = 0
+    total_dynamic_time = 0
     
     while cap.isOpened():
         success, frame = cap.read()
         if not success: break
         
-        # YOLO 推理
-        results = model(frame, conf=0.25)
-        current_frame_boxes = []
+        # --- 1. 计算 Baseline 时间 ---
+        t_base_start = time.time()
+        results = model(frame, conf=0.25, verbose=False)
+        total_baseline_time += (time.time() - t_base_start) # 仅统计推理时间
+
+        # 整理数据用于前端显示
+        current_boxes = []
         for r in results:
             for box in r.boxes:
-                current_frame_boxes.append({
+                current_boxes.append({
                     "bbox": [int(c) for c in box.xyxy[0].tolist()],
                     "conf": float(box.conf),
                     "class": model.names[int(box.cls)]
                 })
-        frames_results.append(current_frame_boxes)
-    
-    cap.release()
+        base_frames.append(current_boxes)
 
-    # 封装数据：视频地址直接指向 /uploads/
+        # --- 2. 计算 Dynamic 时间 ---
+        t_dyn_start = time.time()
+        
+        # 逻辑判断（像素差分）
+        do_detect = True
+        if frame_count % 5 != 0 and last_frame_gray is not None:
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            diff = cv2.absdiff(gray, last_frame_gray)
+            if np.count_nonzero(cv2.threshold(diff, 25, 255, cv2.THRESH_BINARY)[1]) / diff.size < 0.03:
+                do_detect = False
+            last_frame_gray = gray
+        else:
+            last_frame_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+
+        if do_detect:
+            # 需要推理时，计入推理耗时
+            _ = model(frame, conf=0.25, verbose=False) 
+            dyn_frames.append([{**b, "source": "inference"} for b in current_boxes])
+            last_boxes = current_boxes
+        else:
+            # 缓存模式，不跑模型，仅记录极小的处理开销
+            dyn_frames.append([{**b, "source": "cache"} for b in last_boxes])
+        
+        # 这一行统计了：(OpenCV差分时间) + (如果有的话，模型推理时间)
+        total_dynamic_time += (time.time() - t_dyn_start)
+        
+        frame_count += 1
+
+    cap.release()
+    return base_frames, dyn_frames, fps, total_baseline_time, total_dynamic_time
+
+# --- API 接口 ---
+
+@app.get("/api/video/list")
+async def get_list():
+    # 恢复原样：只返回文件名字符串列表，防止前端 [object Object] 错误
+    return [f for f in os.listdir(UPLOAD_DIR) if f.lower().endswith(('.mp4', '.avi', '.mov'))]
+
+@app.post("/api/video/upload")
+async def upload_video(file: UploadFile = File(...)):
+    file_path = UPLOAD_DIR / file.filename
+    with open(file_path, "wb") as buffer:
+        shutil.copyfileobj(file.file, buffer)
+    return await process_video(file.filename)
+
+@app.post("/api/video/process")
+async def process_video(fileName: str):
+    # 彻底杜绝前端传参错误
+    if not fileName or fileName == "[object Object]":
+        raise HTTPException(status_code=400, detail="Invalid fileName")
+
+    json_path = RESULT_DIR / f"{fileName}.json"
+    if json_path.exists():
+        with open(json_path, "r") as f: return json.load(f)
+
+    video_path = str(UPLOAD_DIR / fileName)
+    if not os.path.exists(video_path):
+        raise HTTPException(status_code=404, detail="File not found")
+
+    base_f, dyn_f, fps, b_time, d_time = run_dual_inference(video_path)
+    
+    # 封装返回结构
     response_data = {
-        "videoUrl": f"http://localhost:9090/uploads/{fileName}",
-        "frames": frames_results,
-        "fps": fps
+        "videoUrl": f"http://localhost:8000/uploads/{fileName}",
+        "fps": fps,
+        "totalFrames": len(base_f),
+        "baseline": {
+            "frames": base_f,
+            "fps": round(len(base_f)/b_time, 2) if b_time > 0 else 0,
+            "time": round(b_time, 2)
+        },
+        "dynamic": {
+            "frames": dyn_f,
+            "fps": round(len(dyn_f)/d_time, 2) if d_time > 0 else 0,
+            "time": round(d_time, 2)
+        },
+        # 兼容旧版前端：如果前端还在用旧的 data.frames
+        "frames": base_f 
     }
 
-    # 保存 JSON 缓存
     with open(json_path, "w") as f:
         json.dump(response_data, f)
-
     return response_data
-
-# 物理删除接口（对应前端 confirmDelete）
-@app.delete("/api/video/{fileName}")
-async def delete_video(fileName: str):
-    v_path = UPLOAD_DIR / fileName
-    j_path = RESULT_DIR / f"{fileName}.json"
-    if v_path.exists(): v_path.unlink()
-    if j_path.exists(): j_path.unlink()
-    return {"status": "deleted"}
 
 @app.get("/api/video/history")
 async def get_history():
     history_list = []
-    # 遍历 results 目录下所有的 .json 分析结果
     for json_file in RESULT_DIR.glob("*.json"):
         try:
             with open(json_file, "r") as f:
                 data = json.load(f)
-                
-                # 计算一些基础统计量
-                file_name = json_file.stem # 原始文件名
-                total_frames = len(data.get("frames", []))
-                fps = data.get("fps", 1)
-                duration = round(total_frames / fps, 2) if fps > 0 else 0
-                
-                # 统计检测到的目标总数和类别
-                all_objects = [box["class"] for frame in data.get("frames", []) for box in frame]
-                object_counts = {}
-                for obj in all_objects:
-                    object_counts[obj] = object_counts.get(obj, 0) + 1
-
                 history_list.append({
-                    "fileName": file_name,
-                    "videoUrl": data.get("videoUrl"),
-                    "duration": f"{duration}s",
-                    "totalObjects": len(all_objects),
-                    "analysisDate": os.path.getmtime(json_file), # 使用文件修改时间作为分析时间
-                    "topCategories": sorted(object_counts.items(), key=lambda x: x[1], reverse=True)[:3]
+                    "fileName": json_file.stem,
+                    "analysisDate": os.path.getmtime(json_file),
+                    "speedup": round(data["dynamic"]["fps"] / data["baseline"]["fps"], 2) if "baseline" in data else 1
                 })
-        except Exception as e:
-            print(f"解析 {json_file} 出错: {e}")
-            
-    # 按时间倒序排列
-    history_list.sort(key=lambda x: x["analysisDate"], reverse=True)
-    return history_list
+        except: continue
+    return sorted(history_list, key=lambda x: x["analysisDate"], reverse=True)
+
+@app.delete("/api/video/{fileName}")
+async def delete_video(fileName: str):
+    (UPLOAD_DIR / fileName).unlink(missing_ok=True)
+    (RESULT_DIR / f"{fileName}.json").unlink(missing_ok=True)
+    return {"status": "deleted"}
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=9090)
+    uvicorn.run(app, host="0.0.0.0", port=8000)

@@ -354,7 +354,7 @@ canvas { position: absolute; pointer-events: none; z-index: 10; }
 
 }
 
-.is-collapsed { transform: translateX(-220px); }
+.is-collapsed { transform: translateX(-240px); }
 
 
 

@@ -27,7 +27,7 @@
           <template #title>检测历史统计</template>
         </el-menu-item>
 
-        <el-menu-item index="/settings">
+        <el-menu-item index="/comparison">
           <el-icon><Tools /></el-icon>
           <template #title>系统设置</template>
         </el-menu-item>

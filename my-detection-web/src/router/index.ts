@@ -18,12 +18,12 @@ const routes: Array<RouteRecordRaw> = [
         component: () => import('@/components/History.vue'),
         meta: { title: '历史统计' }
       },
-      // {
-      //   path: "settings", // 对应路径为 /settings
-      //   name: "Settings",
-      //   component: () => import('@/components/Settings.vue'),
-      //   meta: { title: "系统设置" }
-      // }
+      {
+        path: "comparison", // 对应路径为 /settings
+        name: "Comparison",
+        component: () => import('@/components/ComparisonView.vue'),
+        meta: { title: "系统设置" }
+      }
     ]
   }
 ];
