@@ -41,7 +41,7 @@ let animationId: number;
 // --- 方法逻辑 ---
 
 const refreshList = async () => {
-  const res = await axios.get("http://localhost:9090/api/video/list");
+  const res = await axios.get("http://localhost:8000/api/video/list");
   historyVideos.value = res.data;
 };
 
@@ -61,7 +61,7 @@ const loadVideoData = (data: any, fileName: string) => {
   const result = data.frames ? data:(data.data || data);
   frameData.value = result.frames || [];
   fps.value = result.fps || 10;
-  rawVideoUrl.value = fileName ? `http://localhost:9090/uploads/${fileName}` : result.videoUrl;
+  rawVideoUrl.value = fileName ? `http://localhost:8000/uploads/${fileName}` : result.videoUrl;
   
   nextTick(() => {
     if (videoPlayer.value) videoPlayer.value.load();
@@ -70,13 +70,13 @@ const loadVideoData = (data: any, fileName: string) => {
 
 const selectVideo = async (fileName: string) => {
   currentFileName.value = fileName;
-  const res = await axios.post(`http://localhost:9090/api/video/process?fileName=${fileName}`);
+  const res = await axios.post(`http://localhost:8000/api/video/process?fileName=${fileName}`);
   loadVideoData(res.data, fileName);
 };
 
 const confirmDelete = (name: string) => {
   ElMessageBox.confirm('确定物理删除该视频及分析缓存吗?', '警告', { type: 'warning' }).then(async () => {
-    await axios.delete(`http://localhost:9090/api/video/${name}`);
+    await axios.delete(`http://localhost:8000/api/video/${name}`);
     ElMessage.success('删除成功');
     if (currentFileName.value === name) {
       rawVideoUrl.value = "";
@@ -195,7 +195,7 @@ const onMetadataLoaded = () => {
       <div class="upload-wrapper">
         <el-upload 
           drag 
-          action="http://localhost:9090/api/video/upload" 
+          action="http://localhost:8000/api/video/upload" 
           :on-success="handleSuccess"
           :on-progress="handleUploadProgress"
           :show-file-list="false">
