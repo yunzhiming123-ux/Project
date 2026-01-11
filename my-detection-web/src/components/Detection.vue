@@ -226,7 +226,7 @@ const onMetadataLoaded = () => {
             <el-button 
               type="primary" link
               @click.stop="confirmDelete(name)">
-              <el-icon><Delete /></el-icon>
+              <el-icon style="color: #000;"><Delete /></el-icon>
             </el-button>
           </div>
         </div>
@@ -297,10 +297,25 @@ const onMetadataLoaded = () => {
 .main-content { display: flex; flex: 1; overflow: hidden; }
 
 .sidebar { width: 260px; background: #fff; border-right: 1px solid #ddd; }
+.sidebar-header { border-radius: 10px; padding: 10px; background: #0a856a; }
+.video-list { display: flex;flex-direction: column; /* 竖向排列 */margin: 5px;}
+.video-item { display: flex; justify-content: space-between; padding: 10px; cursor: pointer; border-bottom: 1px solid #f0f0f0; transition: all 0.3s ease;}
 
-.video-item { display: flex; justify-content: space-between; padding: 10px; cursor: pointer; border-bottom: 1px solid #f0f0f0; }
+.video-item:hover { /* 1. 玻璃质感：背景半透明并模糊背景内容 */
+  background: rgba(255, 255, 255, 0.1); 
+  backdrop-filter: blur(8px); 
+  -webkit-backdrop-filter: blur(8px); /* 兼容 Safari */
+  /* 2. 外阴影：柔和的扩散效果，取代生硬的黑边 */
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
 
-.video-item.active { background: #409eff; color: #fff; }
+  /* 3. 玻璃高光边框：让边缘有光泽感 */
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 15px;
+  /* 4. 轻微浮起感 */
+  transform: translateY(-4px);
+}
+
+.video-item.active { border-radius: 15px; background: #0a856a; color: #fff; }
 
 
 
@@ -354,7 +369,7 @@ canvas { position: absolute; pointer-events: none; z-index: 10; }
 
 }
 
-.is-collapsed { transform: translateX(-240px); }
+.is-collapsed { transform: translateX(-252px); }
 
 
 
@@ -364,11 +379,11 @@ canvas { position: absolute; pointer-events: none; z-index: 10; }
 
   padding: 15px;
 
-  background: rgba(0,0,0,0.85);
+  background: rgba(0, 0, 0, 0.37);
 
   color: white;
 
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 0 8px  0;
 
   box-shadow: 2px 2px 10px rgba(0,0,0,0.5);
 
@@ -421,14 +436,15 @@ canvas { position: absolute; pointer-events: none; z-index: 10; }
 /* 侧边展开按钮 */
 
 .toggle-btn {
-
+  background: rgba(76, 207, 240, 0.562); 
+  backdrop-filter: blur(8px); 
+  -webkit-backdrop-filter: blur(8px); /* 兼容 Safari */
   width: 40px;
 
   height: 40px;
 
   display: flex; align-items: center; justify-content: center;
 
-  background: #409eff;
 
   cursor: pointer;
 
@@ -466,4 +482,8 @@ canvas { position: absolute; pointer-events: none; z-index: 10; }
 
 .player-aspect-ratio:fullscreen .custom-controls { z-index: 20; }
 
+/* 1. 强制视频项内容文字为黑色 (针对普通状态) */
+.video-item-content {
+  color: #000000 !important;
+}
 </style>

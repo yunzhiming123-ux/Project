@@ -276,94 +276,128 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.lab-container { background: #f4f7f9; min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-.nav-bar { background: #001529; color: white; padding: 12px 24px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
-.title { font-size: 22px; font-weight: 600; letter-spacing: 1px; }
-.title span { color: #409eff; }
+/* 全局背景对齐 */
+.lab-container { background: #f0f2f5; min-height: 100vh; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
 
-.video-container { position: relative; background: #000; border-radius: 4px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.2); }
+/* 1. 顶部栏：改用墨绿色调 */
+.nav-bar { 
+  background: #001529; 
+  color: white; 
+  padding: 12px 32px; 
+  display: flex; 
+  justify-content: space-between; 
+  align-items: center; 
+  box-shadow: 0 2px 12px rgba(0,0,0,0.2); 
+}
+.title { font-size: 20px; font-weight: 700; letter-spacing: 1px; }
+.title span { color: #0a856a; } /* 墨绿点缀 */
+
+/* 2. 按钮风格对齐 */
+.main-btn { background-color: #0a856a !important; border-color: #0a856a !important; }
+.main-btn:hover { opacity: 0.9; transform: translateY(-1px); }
+.ghost-btn { border-color: #0a856a; color: #0a856a; }
+
+/* 3. 玻璃卡片通用样式 */
+.glass-card {
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.7) !important;
+  backdrop-filter: blur(10px);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.05);
+}
+.card-title { font-weight: 600; color: #333; }
+
+.video-container { position: relative; background: #000; overflow: hidden; }
 video { width: 100%; height: auto; display: block; }
-
 .overlay-canvas { position: absolute; top: 0; left: 0; pointer-events: none; z-index: 5; }
 
-
-.b-fps { color: #ff4d4f; margin-bottom: 4px; }
-.d-fps { color: #52c41a; font-weight: bold; }
-.source-tag { margin-top: 8px; padding: 2px 8px; border-radius: 4px; text-align: center; font-size: 11px; }
-.is-cache { background: #52c41a33; color: #b7eb8f; }
-.is-infer { background: #1890ff33; color: #91d5ff; }
-
-.stat-item { text-align: center; padding: 10px; background: #fafafa; border-radius: 8px; }
-.stat-item .label { font-size: 13px; color: #8c8c8c; margin-bottom: 5px; }
-.stat-item .value { font-size: 24px; font-weight: bold; }
-.green { color: #52c41a; }
-.blue { color: #1890ff; }
-
-.chart-box { margin-top: 20px; border-radius: 8px; }
-.data-card { border-radius: 8px; }
-.metric-row { display: flex; flex-direction: column; gap: 10px; }
-.controls { line-height: 2; }
-
-
-/* 悬浮面板外层容器 */
+/* 4. 侧边悬浮面板：逻辑动画未改，仅修改颜色 */
 .stats-panel-wrapper {
-  position: absolute;
-  top: 20px;
-  left: 0;
-  z-index: 100;
-  display: flex;
-  align-items: flex-start;
+  position: absolute; top: 20px; left: 0; z-index: 100;
+  display: flex; align-items: flex-start;
   transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
+.is-collapsed { transform: translateX(-252px); }
 
-/* 折叠逻辑：将内容区向左偏移 */
-.is-collapsed {
-  transform: translateX(-220px); /* 偏移量等于 stats-content 的宽度 */
-}
-
-/* 面板背景与内容 */
 .stats-content {
-  width: 220px;
-  padding: 16px;
-  background: rgba(0, 21, 41, 0.85); /* 深色透明背景 */
-  backdrop-filter: blur(10px); /* 毛玻璃效果 */
-  border-radius: 0 8px 8px 0;
-  box-shadow: 4px 0 16px rgba(0,0,0,0.3);
+  width: 220px; padding: 16px;
+  background: rgba(0, 21, 41, 0.8); /* 保持深色背景以对比文字 */
+  backdrop-filter: blur(12px);
+  border-radius: 0 0 8px 0;
   color: white;
 }
-
-.stat-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 15px;
-}
-.stat-row .el-tag { flex: 1; border: none; font-weight: bold; }
-
-/* 💡 修复复选框重叠的核心样式 */
-.control-row {
-  display: flex;
-  flex-direction: column; /* 垂直排列，防止水平重叠 */
-  gap: 8px;
-}
-.check-text { font-size: 12px; margin-left: 4px; }
-
-/* 侧边蓝色切换按钮 */
 .toggle-btn {
-  width: 32px;
+  /* 使用你提供的亮蓝色半透明 */
+  background: rgba(76, 207, 240, 0.562) !important; 
+  backdrop-filter: blur(8px); 
+  -webkit-backdrop-filter: blur(8px);
+  
+  width: 40px; /* 统一宽度 */
   height: 40px;
-  background: #409eff;
-  color: white;
-  display: flex;
-  align-items: center;
+  display: flex; 
+  align-items: center; 
   justify-content: center;
   cursor: pointer;
   border-radius: 0 8px 8px 0;
-  box-shadow: 2px 0 8px rgba(0,0,0,0.2);
+  box-shadow: 2px 0 8px rgba(0,0,0,0.3);
+  transition: all 0.3s ease;
 }
 
-/* 穿透修改 Element Plus 复选框文字颜色 */
+/* 指标项样式 */
+.stat-item { 
+  text-align: center;
+  padding: 15px;
+  /* 增强透明度对比 */
+  background: rgba(255, 255, 255, 0.15) !important; 
+  backdrop-filter: blur(12px);
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+  transition: transform 0.3s ease;
+}
+.stat-item .label { font-size: 12px; color: #666; margin-bottom: 8px; }
+.stat-item .value { font-size: 26px; font-weight: 800; }
+.green { color: #0a856a; }
+.blue { color: #1890ff; }
+
+.source-tag { 
+  margin-top: 10px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: bold;
+  /* 基础玻璃感 */
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  display: inline-block;
+  width: 100%;
+  box-sizing: border-box;
+ }
+
+.is-cache { 
+  background: rgba(82, 196, 26, 0.3) !important; 
+  color: #b7eb8f !important;
+  box-shadow: 0 2px 6px rgba(82, 196, 26, 0.2);
+ }
+.is-infer { 
+  background: rgba(76, 207, 240, 0.3) !important; 
+  color: #fff !important;
+  box-shadow: 0 2px 6px rgba(76, 207, 240, 0.2);
+ }
+
+/* 表格样式对齐 */
+.custom-table { background: transparent !important; }
+:deep(.el-table tr) { background: transparent !important; }
+:deep(.el-table th) { background: rgba(10, 133, 106, 0.05) !important; color: #333; }
+
+/* 5. 黑暗模式与复选框适配 */
 :deep(.el-checkbox__label) {
-  color: #efefef !important;
+  color: var(--el-text-color-primary) !important;
+}
+.stats-content :deep(.el-checkbox__label) {
+  color: #fff !important; /* Panel 内部始终保持白色 */
 }
 </style>

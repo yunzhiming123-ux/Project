@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from ultralytics import YOLO
 from pathlib import Path
+import copy
 
 app = FastAPI()
 
@@ -85,13 +86,25 @@ def run_dual_inference(video_path):
             last_frame_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
         if do_detect:
-            # 需要推理时，计入推理耗时
-            _ = model(frame, conf=0.25, verbose=False) 
-            dyn_frames.append([{**b, "source": "inference"} for b in current_boxes])
-            last_boxes = current_boxes
+            # 推理模式
+            results = model(frame, conf=0.25, verbose=False) 
+            current_boxes = []
+            for r in results:
+                for box in r.boxes:
+                    current_boxes.append({
+                        "bbox": [int(c) for c in box.xyxy[0].tolist()],
+                        "conf": float(box.conf),
+                        "class": model.names[int(box.cls)],
+                        "source": "inference"  # 标记来源
+                    })
+            dyn_frames.append(current_boxes)
+            last_boxes = current_boxes # 更新缓存
         else:
-            # 缓存模式，不跑模型，仅记录极小的处理开销
-            dyn_frames.append([{**b, "source": "cache"} for b in last_boxes])
+            # 缓存模式：深度拷贝上一帧的结果，并修改标记
+            cache_boxes = copy.deepcopy(last_boxes)
+            for b in cache_boxes:
+                b["source"] = "cache"
+            dyn_frames.append(cache_boxes)
         
         # 这一行统计了：(OpenCV差分时间) + (如果有的话，模型推理时间)
         total_dynamic_time += (time.time() - t_dyn_start)
@@ -161,12 +174,30 @@ async def get_history():
         try:
             with open(json_file, "r") as f:
                 data = json.load(f)
+                
+                # --- 核心逻辑：提取前端 History.vue 缺失的字段 ---
+                # 1. 计算检出目标总数
+                total_objs = sum(len(frame) for frame in data["baseline"]["frames"])
+                
+                # 2. 计算视频时长 (总帧数 / FPS)
+                duration = round(data["totalFrames"] / data["fps"], 1) if data["fps"] > 0 else 0
+                
+                # 3. 统计 Top 类别 (例如取前 3 名)
+                all_classes = [obj["class"] for frame in data["baseline"]["frames"] for obj in frame]
+                from collections import Counter
+                top_cats = Counter(all_classes).most_common(3) # 返回格式如 [('car', 10), ('pedestrian', 5)]
+
                 history_list.append({
                     "fileName": json_file.stem,
                     "analysisDate": os.path.getmtime(json_file),
+                    "duration": duration,                 # 对齐前端 prop="duration"
+                    "totalObjects": total_objs,           # 对齐前端 prop="totalObjects"
+                    "topCategories": top_cats,            # 对齐前端 scope.row.topCategories
                     "speedup": round(data["dynamic"]["fps"] / data["baseline"]["fps"], 2) if "baseline" in data else 1
                 })
-        except: continue
+        except Exception as e:
+            print(f"Error parsing {json_file}: {e}")
+            continue
     return sorted(history_list, key=lambda x: x["analysisDate"], reverse=True)
 
 @app.delete("/api/video/{fileName}")
