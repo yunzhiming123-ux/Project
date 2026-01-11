@@ -4,15 +4,18 @@ import json
 import shutil
 import time
 import numpy as np
-from fastapi import FastAPI, UploadFile, File, HTTPException
+import asyncio
+import copy
+from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from ultralytics import YOLO
 from pathlib import Path
-import copy
+from collections import Counter
 
 app = FastAPI()
 
+# 允许跨域
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -32,10 +35,22 @@ model = YOLO(BASE_DIR / "models" / "best.pt")
 
 app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
 
-# --- 辅助工具：双路推理逻辑 ---
-def run_dual_inference(video_path):
+# --- 同步持久化函数：用于后台任务 ---
+def save_result_to_disk(json_path, data):
+    """将分析结果异步写入磁盘，不阻塞主逻辑回包"""
+    with open(json_path, "w", encoding='utf-8') as f:
+        json.dump(data, f, ensure_ascii=False)
+    print(f"I/O 并行化：结果已成功写入 {json_path}")
+
+# --- 核心推理引擎 ---
+def run_dual_inference_sync(video_path):
+    """
+    同步执行双路推理。
+    注：作为 CPU/GPU 密集型任务，它将在 asyncio.to_thread 中运行。
+    """
     cap = cv2.VideoCapture(video_path)
-    if not cap.isOpened(): return None, None, 0, 0, 0
+    if not cap.isOpened(): 
+        return None, None, 0, 0, 0
     
     fps = cap.get(cv2.CAP_PROP_FPS)
     base_frames, dyn_frames = [], []
@@ -43,11 +58,6 @@ def run_dual_inference(video_path):
     last_boxes = []
     frame_count = 0
     
-    # --- 分别计时 ---
-    t_baseline_start = time.time()
-    
-    # 为了公平对比，我们需要先跑一次完整的标准推理计时
-    # 或者在循环里累计时间
     total_baseline_time = 0
     total_dynamic_time = 0
     
@@ -55,12 +65,11 @@ def run_dual_inference(video_path):
         success, frame = cap.read()
         if not success: break
         
-        # --- 1. 计算 Baseline 时间 ---
+        # 1. Baseline 推理分支
         t_base_start = time.time()
         results = model(frame, conf=0.25, verbose=False)
-        total_baseline_time += (time.time() - t_base_start) # 仅统计推理时间
+        total_baseline_time += (time.time() - t_base_start)
 
-        # 整理数据用于前端显示
         current_boxes = []
         for r in results:
             for box in r.boxes:
@@ -71,14 +80,15 @@ def run_dual_inference(video_path):
                 })
         base_frames.append(current_boxes)
 
-        # --- 2. 计算 Dynamic 时间 ---
+        # 2. Dynamic 推理分支 (像素差分策略)
         t_dyn_start = time.time()
-        
-        # 逻辑判断（像素差分）
         do_detect = True
+        
+        # 简单帧差算法
         if frame_count % 5 != 0 and last_frame_gray is not None:
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             diff = cv2.absdiff(gray, last_frame_gray)
+            # 变化像素占比低于 3% 则使用缓存
             if np.count_nonzero(cv2.threshold(diff, 25, 255, cv2.THRESH_BINARY)[1]) / diff.size < 0.03:
                 do_detect = False
             last_frame_gray = gray
@@ -86,29 +96,26 @@ def run_dual_inference(video_path):
             last_frame_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
         if do_detect:
-            # 推理模式
-            results = model(frame, conf=0.25, verbose=False) 
-            current_boxes = []
-            for r in results:
+            # 重新推理
+            res_dyn = model(frame, conf=0.25, verbose=False)
+            current_dyn_boxes = []
+            for r in res_dyn:
                 for box in r.boxes:
-                    current_boxes.append({
+                    current_dyn_boxes.append({
                         "bbox": [int(c) for c in box.xyxy[0].tolist()],
                         "conf": float(box.conf),
                         "class": model.names[int(box.cls)],
-                        "source": "inference"  # 标记来源
+                        "source": "inference"
                     })
-            dyn_frames.append(current_boxes)
-            last_boxes = current_boxes # 更新缓存
+            dyn_frames.append(current_dyn_boxes)
+            last_boxes = current_dyn_boxes
         else:
-            # 缓存模式：深度拷贝上一帧的结果，并修改标记
+            # 引用缓存
             cache_boxes = copy.deepcopy(last_boxes)
-            for b in cache_boxes:
-                b["source"] = "cache"
+            for b in cache_boxes: b["source"] = "cache"
             dyn_frames.append(cache_boxes)
         
-        # 这一行统计了：(OpenCV差分时间) + (如果有的话，模型推理时间)
         total_dynamic_time += (time.time() - t_dyn_start)
-        
         frame_count += 1
 
     cap.release()
@@ -118,33 +125,33 @@ def run_dual_inference(video_path):
 
 @app.get("/api/video/list")
 async def get_list():
-    # 恢复原样：只返回文件名字符串列表，防止前端 [object Object] 错误
     return [f for f in os.listdir(UPLOAD_DIR) if f.lower().endswith(('.mp4', '.avi', '.mov'))]
 
 @app.post("/api/video/upload")
-async def upload_video(file: UploadFile = File(...)):
+async def upload_video(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     file_path = UPLOAD_DIR / file.filename
-    with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
-    return await process_video(file.filename)
+    # 使用线程池处理文件写入，避免上传大文件阻塞事件循环
+    await asyncio.to_thread(lambda: shutil.copyfileobj(file.file, open(file_path, "wb")))
+    return await process_video(file.filename, background_tasks)
 
 @app.post("/api/video/process")
-async def process_video(fileName: str):
-    # 彻底杜绝前端传参错误
+async def process_video(fileName: str, background_tasks: BackgroundTasks):
     if not fileName or fileName == "[object Object]":
-        raise HTTPException(status_code=400, detail="Invalid fileName")
+        raise HTTPException(status_code=400, detail="文件名非法")
 
     json_path = RESULT_DIR / f"{fileName}.json"
+    
+    # 命中缓存直接返回
     if json_path.exists():
-        with open(json_path, "r") as f: return json.load(f)
+        return await asyncio.to_thread(lambda: json.load(open(json_path, "r")))
 
     video_path = str(UPLOAD_DIR / fileName)
     if not os.path.exists(video_path):
-        raise HTTPException(status_code=404, detail="File not found")
+        raise HTTPException(status_code=404, detail="视频文件不存在")
 
-    base_f, dyn_f, fps, b_time, d_time = run_dual_inference(video_path)
+    # 【关键优化 1】：在独立线程中跑推理，不阻塞 FastAPI 主线程
+    base_f, dyn_f, fps, b_time, d_time = await asyncio.to_thread(run_dual_inference_sync, video_path)
     
-    # 封装返回结构
     response_data = {
         "videoUrl": f"http://localhost:8000/uploads/{fileName}",
         "fps": fps,
@@ -159,45 +166,42 @@ async def process_video(fileName: str):
             "fps": round(len(dyn_f)/d_time, 2) if d_time > 0 else 0,
             "time": round(d_time, 2)
         },
-        # 兼容旧版前端：如果前端还在用旧的 data.frames
         "frames": base_f 
     }
 
-    with open(json_path, "w") as f:
-        json.dump(response_data, f)
+    # 【关键优化 2】：写盘并行化。利用 BackgroundTasks 在回包后异步写盘
+    # 此时用户已经拿到了数据，磁盘 I/O 不再计入用户的“等待时间”
+    background_tasks.add_task(save_result_to_disk, json_path, response_data)
+
     return response_data
 
 @app.get("/api/video/history")
 async def get_history():
     history_list = []
-    for json_file in RESULT_DIR.glob("*.json"):
-        try:
-            with open(json_file, "r") as f:
-                data = json.load(f)
-                
-                # --- 核心逻辑：提取前端 History.vue 缺失的字段 ---
-                # 1. 计算检出目标总数
-                total_objs = sum(len(frame) for frame in data["baseline"]["frames"])
-                
-                # 2. 计算视频时长 (总帧数 / FPS)
-                duration = round(data["totalFrames"] / data["fps"], 1) if data["fps"] > 0 else 0
-                
-                # 3. 统计 Top 类别 (例如取前 3 名)
-                all_classes = [obj["class"] for frame in data["baseline"]["frames"] for obj in frame]
-                from collections import Counter
-                top_cats = Counter(all_classes).most_common(3) # 返回格式如 [('car', 10), ('pedestrian', 5)]
+    # 历史记录解析也建议放在线程池，防止大量 JSON 解析导致卡顿
+    def parse_history():
+        items = []
+        for json_file in RESULT_DIR.glob("*.json"):
+            try:
+                with open(json_file, "r") as f:
+                    data = json.load(f)
+                    total_objs = sum(len(frame) for frame in data["baseline"]["frames"])
+                    duration = round(data["totalFrames"] / data["fps"], 1) if data["fps"] > 0 else 0
+                    all_classes = [obj["class"] for frame in data["baseline"]["frames"] for obj in frame]
+                    top_cats = Counter(all_classes).most_common(3)
 
-                history_list.append({
-                    "fileName": json_file.stem,
-                    "analysisDate": os.path.getmtime(json_file),
-                    "duration": duration,                 # 对齐前端 prop="duration"
-                    "totalObjects": total_objs,           # 对齐前端 prop="totalObjects"
-                    "topCategories": top_cats,            # 对齐前端 scope.row.topCategories
-                    "speedup": round(data["dynamic"]["fps"] / data["baseline"]["fps"], 2) if "baseline" in data else 1
-                })
-        except Exception as e:
-            print(f"Error parsing {json_file}: {e}")
-            continue
+                    items.append({
+                        "fileName": json_file.stem,
+                        "analysisDate": os.path.getmtime(json_file),
+                        "duration": duration,
+                        "totalObjects": total_objs,
+                        "topCategories": top_cats,
+                        "speedup": round(data["dynamic"]["fps"] / data["baseline"]["fps"], 2) if data["baseline"]["fps"] > 0 else 1
+                    })
+            except: continue
+        return items
+
+    history_list = await asyncio.to_thread(parse_history)
     return sorted(history_list, key=lambda x: x["analysisDate"], reverse=True)
 
 @app.delete("/api/video/{fileName}")
