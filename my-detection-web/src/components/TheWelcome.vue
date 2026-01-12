@@ -86,7 +86,7 @@ const handleLogout = () => {
 
 <style scoped>
 /* 1. 整体容器 */
-.layout-container { height: 100vh; background: #f0f2f5; display: flex;}
+.layout-container { height: 100vh; width:100vw; background: #f0f2f5; display: flex;}
 
 /* 2. 侧边栏：采用深翠绿风格 */
 .layout-aside {

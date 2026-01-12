@@ -98,7 +98,7 @@ const startDrawing = () => {
     if (!isPlaying.value || video.paused) return;
     
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    const idx = Math.floor(video.currentTime * fps.value);
+    const idx = Math.floor(video.currentTime * fps.value);//实时计算当前视频时间戳对应的检测框索引
     const boxes = (frameData.value[idx] || []).filter(b => b.conf >= confThreshold.value);
     currentCount.value = boxes.length;
 
@@ -106,18 +106,19 @@ const startDrawing = () => {
       const sx = canvas.width / video.videoWidth;
       const sy = canvas.height / video.videoHeight;
       
-      boxes.forEach(item => {
+      boxes.forEach(item => {// 直接清除位图 boxes.forEach(item => { ctx.strokeRect(...); 
         const [x1, y1, x2, y2] = item.bbox;
         ctx.strokeStyle = '#00ff00';
         ctx.lineWidth = 2;
         ctx.strokeRect(x1 * sx, y1 * sy, (x2 - x1) * sx, (y2 - y1) * sy);
         
-        ctx.fillStyle = '#00ff00';
+        ctx.fillStyle = '#00ff00';    
+        
         ctx.font = "bold 12px Arial";
-        ctx.fillText(`${item.class} ${Math.round(item.conf*100)}%`, x1 * sx, y1 * sy - 5);
+        ctx.fillText(`${item.class} ${Math.round(item.conf*100)}%`, x1 * sx, y1 * sy - 5);// 在位图层绘制矩形 ctx.fillText(...); // 在位图层绘制文字 });
       });
     }
-    animationId = requestAnimationFrame(draw);
+    animationId = requestAnimationFrame(draw);// 这里实现了与浏览器刷新率（通常60fps）的同步
   };
   draw();
 };
